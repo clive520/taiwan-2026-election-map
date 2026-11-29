@@ -654,6 +654,170 @@ function renderReferendumMap() {
   });
 }
 
+const mapWorkspaceEl = document.querySelector(".workspace");
+const compareWorkspaceEl = document.getElementById("compare-workspace");
+
+function buildCityPartyStats(code) {
+  const mayorInfo = state.mayors[code];
+  const councilInfo = state.councilors[code];
+  const mayor = mayorInfo?.candidates?.find((c) => c.note && c.note.trim()) || mayorInfo?.candidates?.[0];
+
+  const partySeats = {};
+  let totalSeats = 0;
+  (councilInfo?.constituencies || []).forEach((con) => {
+    const hasNotes = con.candidates.some((c) => c.note && c.note.trim());
+    const winners = hasNotes
+      ? con.candidates.filter((c) => c.note && c.note.trim())
+      : con.candidates.slice(0, con.seats);
+    winners.forEach((w) => {
+      const p = w.party || "其他";
+      partySeats[p] = (partySeats[p] || 0) + 1;
+      totalSeats += 1;
+    });
+  });
+
+  const sortedParties = Object.entries(partySeats).sort((a, b) => b[1] - a[1]);
+  const mayorParty = mayor?.party || "";
+  const mayorPartySeats = partySeats[mayorParty] || 0;
+  const topCouncilParty = sortedParties[0]?.[0] || "";
+
+  let statusText = "朝小野大";
+  let statusClass = "status-divided";
+  if (mayorParty === "無黨籍及未經政黨推薦") {
+    statusText = "無黨籍首長";
+    statusClass = "status-indep";
+  } else if (mayorPartySeats > totalSeats / 2) {
+    statusText = "首長政黨議會過半";
+    statusClass = "status-majority";
+  } else if (mayorParty === topCouncilParty) {
+    statusText = "議會第一大黨（未過半）";
+    statusClass = "status-plurality";
+  }
+
+  return {
+    code,
+    city: mayorInfo.city,
+    mayor,
+    totalSeats,
+    sortedParties,
+    mayorPartySeats,
+    statusText,
+    statusClass,
+    isSpecialMun: state.meta.cities.find((c) => c.code === code)?.tags?.includes("CM") || false,
+  };
+}
+
+function renderStackedBar(entries, total) {
+  return entries
+    .map(([party, cnt]) => {
+      const pct = total ? ((cnt / total) * 100).toFixed(1) : 0;
+      return `<div class="stacked-seg" style="width:${pct}%;background:${getPartyColor(party)}" title="${party}：${cnt} 席 (${pct}%)"></div>`;
+    })
+    .join("");
+}
+
+function renderPartyChips(entries, total) {
+  return entries
+    .map(([party, cnt]) => {
+      const pct = total ? ((cnt / total) * 100).toFixed(1) : 0;
+      const shortP = party === "無黨籍及未經政黨推薦" ? "無黨籍" : party;
+      return `<span class="party-chip"><i class="dot" style="background:${getPartyColor(party)}"></i>${shortP} <b>${cnt}</b> (${pct}%)</span>`;
+    })
+    .join("");
+}
+
+function renderPartyCompareView(filter = "all") {
+  controlsEl.innerHTML = `
+    <label for="compare-filter">篩選顯示：</label>
+    <select id="compare-filter">
+      <option value="all" ${filter === "all" ? "selected" : ""}>全部 22 縣市</option>
+      <option value="cm" ${filter === "cm" ? "selected" : ""}>六都直轄市</option>
+      <option value="noncm" ${filter === "noncm" ? "selected" : ""}>一般縣市（16 縣市）</option>
+      <option value="majority" ${filter === "majority" ? "selected" : ""}>首長政黨議會過半</option>
+      <option value="divided" ${filter === "divided" ? "selected" : ""}>朝小野大（非過半／不同黨）</option>
+    </select>
+  `;
+  document.getElementById("compare-filter").addEventListener("change", (e) => {
+    renderPartyCompareView(e.target.value);
+  });
+
+  const allStats = state.meta.cities.map((c) => buildCityPartyStats(c.code));
+
+  // National aggregate
+  const natMayorParties = {};
+  const natCouncilParties = {};
+  let natTotalSeats = 0;
+  allStats.forEach((s) => {
+    const mp = s.mayor?.party || "其他";
+    natMayorParties[mp] = (natMayorParties[mp] || 0) + 1;
+    s.sortedParties.forEach(([p, cnt]) => {
+      natCouncilParties[p] = (natCouncilParties[p] || 0) + cnt;
+      natTotalSeats += cnt;
+    });
+  });
+  const natMayorEntries = Object.entries(natMayorParties).sort((a, b) => b[1] - a[1]);
+  const natCouncilEntries = Object.entries(natCouncilParties).sort((a, b) => b[1] - a[1]);
+
+  const filtered = allStats.filter((s) => {
+    if (filter === "cm") return s.isSpecialMun;
+    if (filter === "noncm") return !s.isSpecialMun;
+    if (filter === "majority") return s.statusClass === "status-majority";
+    if (filter === "divided") return s.statusClass === "status-divided" || s.statusClass === "status-plurality";
+    return true;
+  });
+
+  const cardsHtml = filtered
+    .map((s) => {
+      const mColor = getPartyColor(s.mayor?.party);
+      const mPartyShort = s.mayor?.party === "無黨籍及未經政黨推薦" ? "無黨籍" : s.mayor?.party;
+      return `
+      <div class="city-compare-card">
+        <div class="city-compare-head">
+          <h4 class="city-compare-title">${s.city}</h4>
+          <span class="status-badge ${s.statusClass}">${s.statusText}</span>
+        </div>
+        <div class="mayor-box">
+          <span class="mayor-box-left">
+            ${BALLOT_STAMP_SVG}
+            <i class="dot" style="background:${mColor}"></i>
+            <span>縣市長：${s.mayor?.name || "-"}（${mPartyShort}）</span>
+          </span>
+          <span>${s.mayor ? `${s.mayor.votes.toLocaleString()} 票 (${s.mayor.rate}%)` : ""}</span>
+        </div>
+        <div class="stacked-bar">${renderStackedBar(s.sortedParties, s.totalSeats)}</div>
+        <div class="party-chips">${renderPartyChips(s.sortedParties, s.totalSeats)}</div>
+        <div class="compare-card-foot">
+          <span>議會總席次：${s.totalSeats} 席（首長同黨佔 ${s.mayorPartySeats} 席）</span>
+          <button type="button" class="mini-link-btn" data-city="${s.code}">查看議員地圖 →</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  compareWorkspaceEl.innerHTML = `
+    <div class="compare-summary-grid">
+      <div class="compare-summary-card">
+        <h3>全國 22 縣市首長政黨分布</h3>
+        <div class="stacked-bar">${renderStackedBar(natMayorEntries, allStats.length)}</div>
+        <div class="party-chips">${renderPartyChips(natMayorEntries, allStats.length)}</div>
+      </div>
+      <div class="compare-summary-card">
+        <h3>全國縣市議員政黨席次總比例（共 ${natTotalSeats} 席）</h3>
+        <div class="stacked-bar">${renderStackedBar(natCouncilEntries, natTotalSeats)}</div>
+        <div class="party-chips">${renderPartyChips(natCouncilEntries, natTotalSeats)}</div>
+      </div>
+    </div>
+    <div class="compare-grid">${cardsHtml}</div>
+  `;
+
+  compareWorkspaceEl.querySelectorAll(".mini-link-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.selectedCity = btn.dataset.city;
+      switchTab("councilors");
+    });
+  });
+}
+
 function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll(".tab-btn").forEach((b) => {
@@ -665,10 +829,15 @@ function switchTab(tab) {
   detailEmpty.classList.remove("hidden");
   detailContent.classList.add("hidden");
 
+  const isCompare = tab === "partyCompare";
+  mapWorkspaceEl.classList.toggle("hidden", isCompare);
+  compareWorkspaceEl.classList.toggle("hidden", !isCompare);
+
   if (tab === "mayors") renderMayorsMap();
   else if (tab === "councilors") renderCouncilorsMap();
   else if (tab === "villages") renderVillagesMap();
   else if (tab === "referendum") renderReferendumMap();
+  else if (tab === "partyCompare") renderPartyCompareView();
 }
 
 async function init() {
