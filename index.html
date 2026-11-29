@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2026（115年）台灣九合一選舉暨公投結果地圖</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="badge">2026 / 115年</span>
+        <h1>台灣九合一選舉暨公投結果地圖</h1>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="選舉類別">
+        <button class="tab-btn active" data-tab="mayors" role="tab" aria-selected="true">縣市長</button>
+        <button class="tab-btn" data-tab="councilors" role="tab" aria-selected="false">各縣市議員</button>
+        <button class="tab-btn" data-tab="villages" role="tab" aria-selected="false">各地村里長</button>
+        <button class="tab-btn" data-tab="referendum" role="tab" aria-selected="false">全國性公投</button>
+      </nav>
+    </div>
+  </header>
+
+  <section class="subbar" id="subbar">
+    <div class="subbar-inner">
+      <div class="controls" id="controls"></div>
+      <div class="legend" aria-label="政黨顏色圖例">
+        <span class="legend-item"><i class="dot" style="background:#1D4ED8"></i>中國國民黨</span>
+        <span class="legend-item"><i class="dot" style="background:#16A34A"></i>民主進步黨</span>
+        <span class="legend-item"><i class="dot" style="background:#06B6D4"></i>台灣民眾黨</span>
+        <span class="legend-item"><i class="dot" style="background:#64748B"></i>無黨籍</span>
+        <span class="legend-item"><i class="dot" style="background:#D97706"></i>其他政黨</span>
+      </div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <section class="map-card">
+      <div class="map-header">
+        <h2 id="map-title">全國縣市長選舉地圖（含離島）</h2>
+        <span id="map-hint" class="map-hint">將滑鼠移至地圖區域即可檢視開票結果</span>
+      </div>
+      <div class="map-stage" id="map-stage">
+        <svg id="map-svg" aria-label="台灣選舉結果地圖"></svg>
+        <div id="map-loading" class="map-loading hidden">載入地圖資料中…</div>
+      </div>
+    </section>
+
+    <aside class="detail-card" id="detail-panel">
+      <div class="detail-empty" id="detail-empty">
+        <p>請將滑鼠移至左側地圖上的任一區域</p>
+        <p class="sub">或從右側／上方選單選擇縣市與分區檢視詳細得票數</p>
+      </div>
+      <div class="detail-content hidden" id="detail-content"></div>
+      <div class="side-list" id="side-list"></div>
+    </aside>
+  </main>
+
+  <div id="tooltip" class="tooltip hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
