@@ -707,13 +707,81 @@ function buildCityPartyStats(code) {
   };
 }
 
-function renderStackedBar(entries, total) {
-  return entries
-    .map(([party, cnt]) => {
-      const pct = total ? ((cnt / total) * 100).toFixed(1) : 0;
-      return `<div class="stacked-seg" style="width:${pct}%;background:${getPartyColor(party)}" title="${party}：${cnt} 席 (${pct}%)"></div>`;
-    })
-    .join("");
+function build3DPieSvg(entries, total, width = 170, depth = 16) {
+  if (!total || !entries.length) return "";
+  const cx = width / 2;
+  const rx = width * 0.44;
+  const ry = rx * 0.56;
+  const cy = ry + 10;
+  const svgH = Math.ceil(cy + ry + depth + 8);
+
+  // Build slices starting from -90deg (top) clockwise
+  let curAngle = -Math.PI / 2;
+  const slices = entries.map(([party, cnt]) => {
+    const frac = cnt / total;
+    const sweep = frac * Math.PI * 2;
+    const start = curAngle;
+    const end = curAngle + sweep;
+    curAngle = end;
+    return { party, cnt, frac, start, end, color: getPartyColor(party) };
+  });
+
+  // Helper to get point on ellipse
+  const pt = (ang, yOff = 0) => [cx + rx * Math.cos(ang), cy + ry * Math.sin(ang) + yOff];
+
+  // Draw 3D front walls for segments in the lower half (0 to PI, where sin(angle) > 0)
+  const sidePaths = [];
+  slices.forEach((s) => {
+    const sideColor = shadeHex(s.color, -45);
+    const title = `${s.party}：${s.cnt} 席 (${(s.frac * 100).toFixed(1)}%)`;
+    // Split slice into intervals that intersect [0, PI] (mod 2PI)
+    // Since start is in [-PI/2, 3PI/2], front arc ranges are [0, PI] and [2PI, 3PI]
+    [[0, Math.PI], [2 * Math.PI, 3 * Math.PI]].forEach(([f0, f1]) => {
+      const a0 = Math.max(s.start, f0);
+      const a1 = Math.min(s.end, f1);
+      if (a1 - a0 > 0.005) {
+        const [x0, y0] = pt(a0, 0);
+        const [x1, y1] = pt(a1, 0);
+        const [bx1, by1] = pt(a1, depth);
+        const [bx0, by0] = pt(a0, depth);
+        const large = a1 - a0 > Math.PI ? 1 : 0;
+        const d = `M ${x0},${y0} A ${rx},${ry} 0 ${large} 1 ${x1},${y1} L ${bx1},${by1} A ${rx},${ry} 0 ${large} 0 ${bx0},${by0} Z`;
+        sidePaths.push(`<path d="${d}" fill="${sideColor}" stroke="rgba(15,23,42,0.22)" stroke-width="0.6"><title>${title}</title></path>`);
+      }
+    });
+  });
+
+  // Draw top faces
+  const topPaths = slices.map((s) => {
+    const title = `${s.party}：${s.cnt} 席 (${(s.frac * 100).toFixed(1)}%)`;
+    if (s.frac >= 0.9999) {
+      return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${s.color}" stroke="rgba(255,255,255,0.65)" stroke-width="1"><title>${title}</title></ellipse>`;
+    }
+    const [x0, y0] = pt(s.start, 0);
+    const [x1, y1] = pt(s.end, 0);
+    const large = s.end - s.start > Math.PI ? 1 : 0;
+    const d = `M ${cx},${cy} L ${x0},${y0} A ${rx},${ry} 0 ${large} 1 ${x1},${y1} Z`;
+    return `<path d="${d}" fill="${s.color}" stroke="rgba(255,255,255,0.65)" stroke-width="1"><title>${title}</title></path>`;
+  });
+
+  // Labels on slices >= 10%
+  const labels = slices
+    .filter((s) => s.frac >= 0.1)
+    .map((s) => {
+      const mid = (s.start + s.end) / 2;
+      const lx = cx + rx * 0.62 * Math.cos(mid);
+      const ly = cy + ry * 0.62 * Math.sin(mid) + 3.5;
+      return `<text x="${lx}" y="${ly}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="700" pointer-events="none" style="text-shadow:0 1px 2px rgba(0,0,0,0.6)">${(s.frac * 100).toFixed(0)}%</text>`;
+    });
+
+  return `
+    <svg class="pie-3d-svg" viewBox="0 0 ${width} ${svgH}" width="${width}" height="${svgH}">
+      <ellipse cx="${cx}" cy="${cy + depth + 2}" rx="${rx * 0.98}" ry="${ry * 0.98}" fill="rgba(15,23,42,0.12)" />
+      ${sidePaths.join("")}
+      ${topPaths.join("")}
+      ${labels.join("")}
+    </svg>
+  `;
 }
 
 function renderPartyChips(entries, total) {
@@ -784,8 +852,10 @@ function renderPartyCompareView(filter = "all") {
           </span>
           <span>${s.mayor ? `${s.mayor.votes.toLocaleString()} 票 (${s.mayor.rate}%)` : ""}</span>
         </div>
-        <div class="stacked-bar">${renderStackedBar(s.sortedParties, s.totalSeats)}</div>
-        <div class="party-chips">${renderPartyChips(s.sortedParties, s.totalSeats)}</div>
+        <div class="compare-chart-row">
+          ${build3DPieSvg(s.sortedParties, s.totalSeats, 150, 14)}
+          <div class="party-chips">${renderPartyChips(s.sortedParties, s.totalSeats)}</div>
+        </div>
         <div class="compare-card-foot">
           <span>議會總席次：${s.totalSeats} 席（首長同黨佔 ${s.mayorPartySeats} 席）</span>
           <button type="button" class="mini-link-btn" data-city="${s.code}">查看議員地圖 →</button>
@@ -798,13 +868,17 @@ function renderPartyCompareView(filter = "all") {
     <div class="compare-summary-grid">
       <div class="compare-summary-card">
         <h3>全國 22 縣市首長政黨分布</h3>
-        <div class="stacked-bar">${renderStackedBar(natMayorEntries, allStats.length)}</div>
-        <div class="party-chips">${renderPartyChips(natMayorEntries, allStats.length)}</div>
+        <div class="compare-chart-row">
+          ${build3DPieSvg(natMayorEntries, allStats.length, 180, 16)}
+          <div class="party-chips">${renderPartyChips(natMayorEntries, allStats.length)}</div>
+        </div>
       </div>
       <div class="compare-summary-card">
         <h3>全國縣市議員政黨席次總比例（共 ${natTotalSeats} 席）</h3>
-        <div class="stacked-bar">${renderStackedBar(natCouncilEntries, natTotalSeats)}</div>
-        <div class="party-chips">${renderPartyChips(natCouncilEntries, natTotalSeats)}</div>
+        <div class="compare-chart-row">
+          ${build3DPieSvg(natCouncilEntries, natTotalSeats, 180, 16)}
+          <div class="party-chips">${renderPartyChips(natCouncilEntries, natTotalSeats)}</div>
+        </div>
       </div>
     </div>
     <div class="compare-grid">${cardsHtml}</div>
